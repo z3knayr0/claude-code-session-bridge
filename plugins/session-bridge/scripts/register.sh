@@ -9,6 +9,10 @@
 # session gets its own pointer in .claude/bridge-sessions/<session-key>, so two
 # agents working in the same repo register as distinct peers. Re-registering
 # from the same agent session reuses its existing bridge session.
+#
+# The key is also recorded in the manifest as sessionKey, so cleanup can identify
+# a session positively when its pointer file is gone, and can tell whether the
+# process that owned a session is still running.
 set -euo pipefail
 
 command -v jq >/dev/null 2>&1 || { echo "Error: jq is required. Install with: brew install jq (macOS) or apt install jq (Linux)" >&2; exit 1; }
@@ -38,13 +42,16 @@ if [ -f "$POINTER_FILE" ]; then
   EXISTING_DIR="$BRIDGE_DIR/sessions/$EXISTING_ID"
 
   if [ -d "$EXISTING_DIR" ] && [ -f "$EXISTING_DIR/manifest.json" ]; then
-    # Update heartbeat (and label if a new one was given) and reuse
+    # Update heartbeat (and label if a new one was given) and reuse. Also backfill
+    # sessionKey so sessions registered by an older version converge on re-register.
     NOW=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
     TMP=$(mktemp "$EXISTING_DIR/manifest.XXXXXX")
     if [ -n "$LABEL" ]; then
-      jq --arg hb "$NOW" --arg lb "$LABEL" '.lastHeartbeat = $hb | .label = $lb' "$EXISTING_DIR/manifest.json" > "$TMP"
+      jq --arg hb "$NOW" --arg sk "$SESSION_KEY" --arg lb "$LABEL" \
+        '.lastHeartbeat = $hb | .sessionKey = $sk | .label = $lb' "$EXISTING_DIR/manifest.json" > "$TMP"
     else
-      jq --arg hb "$NOW" '.lastHeartbeat = $hb' "$EXISTING_DIR/manifest.json" > "$TMP"
+      jq --arg hb "$NOW" --arg sk "$SESSION_KEY" \
+        '.lastHeartbeat = $hb | .sessionKey = $sk' "$EXISTING_DIR/manifest.json" > "$TMP"
     fi
     mv "$TMP" "$EXISTING_DIR/manifest.json"
     echo -n "$EXISTING_ID"
@@ -67,12 +74,14 @@ NOW=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 MANIFEST_TMP=$(mktemp "$SESSION_DIR/manifest.XXXXXX")
 jq -n \
   --arg sid "$SESSION_ID" \
+  --arg skey "$SESSION_KEY" \
   --arg pname "$PROJECT_NAME" \
   --arg ppath "$PROJECT_DIR" \
   --arg label "$LABEL" \
   --arg now "$NOW" \
   '{
     sessionId: $sid,
+    sessionKey: $skey,
     projectName: $pname,
     projectPath: $ppath,
     label: $label,

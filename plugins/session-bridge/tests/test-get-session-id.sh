@@ -108,4 +108,25 @@ FOUND_KEY_B_SUB=$(BRIDGE_DIR="$BRIDGE_DIR" BRIDGE_SESSION_KEY=agent-b PROJECT_DI
 assert_eq "agent-a resolves from subdirectory" "$ID_A" "$FOUND_KEY_A_SUB"
 assert_eq "agent-b resolves from subdirectory" "$ID_B" "$FOUND_KEY_B_SUB"
 
+# --- Test 9: the session key itself is stable ---
+# Everything above rests on repeated calls from one agent session agreeing. If the
+# key churned, each tool call would mint its own bridge session and /bridge listen
+# would wait on an inbox nobody addresses.
+echo ""
+echo "Test 9: session key is stable across calls and nesting depth"
+GET_KEY="$PLUGIN_DIR/scripts/get-session-key.sh"
+KEY_1=$(bash "$GET_KEY")
+KEY_2=$(bash "$GET_KEY")
+KEY_NESTED=$(bash -c "bash '$GET_KEY'")
+KEY_DEEPER=$(bash -c "sh -c \"bash '$GET_KEY'\"")
+assert_eq "repeated calls agree" "$KEY_1" "$KEY_2"
+assert_eq "an extra shell level does not change the key" "$KEY_1" "$KEY_NESTED"
+assert_eq "two extra shell levels do not change the key" "$KEY_1" "$KEY_DEEPER"
+assert_eq "explicit override wins" "my-key" "$(BRIDGE_SESSION_KEY=my-key bash "$GET_KEY")"
+if [ -n "$KEY_1" ]; then
+  echo "  PASS: key is non-empty"; PASS=$((PASS + 1))
+else
+  echo "  FAIL: key is empty"; FAIL=$((FAIL + 1))
+fi
+
 print_results

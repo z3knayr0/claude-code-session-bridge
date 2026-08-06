@@ -127,4 +127,19 @@ assert_dir_exists "new session inbox exists" "$BRIDGE_DIR/sessions/$NEW_SESSION_
 assert_eq "new pointer points to new ID" "$NEW_SESSION_A" "$(cat "$PROJECT_DIR/.claude/bridge-sessions/agent-a")"
 assert_eq "B still resolves to same session" "$SESSION_B" "$(BRIDGE_DIR="$BRIDGE_DIR" BRIDGE_SESSION_KEY=agent-b PROJECT_DIR="$PROJECT_DIR" bash "$GET_ID")"
 
+# --- Scenario 7: An unknown agent exiting must not disturb the peers here ---
+# A third agent whose key matches no session in this repo — a rotated key, or a
+# session registered before the pointer existed — has nothing of its own to remove.
+echo ""
+echo "Scenario 7: cleanup from an unregistered key touches nothing"
+
+BRIDGE_DIR="$BRIDGE_DIR" BRIDGE_SESSION_KEY=agent-zzz PROJECT_DIR="$PROJECT_DIR" bash "$CLEANUP"
+
+assert_dir_exists "session B survives an unknown agent's exit" "$BRIDGE_DIR/sessions/$SESSION_B"
+assert_dir_exists "re-registered A survives too" "$BRIDGE_DIR/sessions/$NEW_SESSION_A"
+assert_eq "agent-b still resolves after the unknown exit" "$SESSION_B" \
+  "$(BRIDGE_DIR="$BRIDGE_DIR" BRIDGE_SESSION_KEY=agent-b PROJECT_DIR="$PROJECT_DIR" bash "$GET_ID")"
+assert_file_exists "B's pointer intact" "$PROJECT_DIR/.claude/bridge-sessions/agent-b"
+assert_file_exists "A's pointer intact" "$PROJECT_DIR/.claude/bridge-sessions/agent-a"
+
 print_results

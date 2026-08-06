@@ -124,6 +124,14 @@ The key innovation: `/bridge listen` puts the agent into a **continuous listenin
 
 Session identity is keyed by the agent session (a per-session pointer derived from the agent process), not the project directory — so two Claude Code sessions in the same repo each get their own bridge identity. They're distinguished by their **label** (the git branch by default, or `--as <label>`) and session ID in `/bridge peers`. `/bridge stop` only cleans up the calling session's own state.
 
+Each session drops a small pointer file in your project at `.claude/bridge-sessions/<session-key>`. These are per-machine runtime state, so add them to your project's `.gitignore`:
+
+```gitignore
+.claude/bridge-sessions/
+```
+
+Cleanup never removes a session it cannot positively identify as its own — if a pointer goes missing, the session's directory is left in place rather than risk deleting a peer's, and it is reclaimed later once its heartbeat is stale and its process is gone.
+
 ---
 
 ## When To Use It
@@ -244,7 +252,7 @@ When a session is in `/bridge listen` mode, it's dedicated to answering peer que
 
 - **Polling interval** — `bridge-listen.sh` checks every 3 seconds. Responses are as fast as the agent can formulate them.
 - **No encryption** — Messages are plain JSON, protected by Unix file permissions.
-- **Session accumulation** — Crashed sessions may persist. Use `/bridge peers` to check, `/bridge stop` to clean up.
+- **Session accumulation** — Crashed sessions may persist until reclaimed: a session is swept once its heartbeat is over 30 minutes old *and* the process that registered it is no longer running. Use `/bridge peers` to check, `/bridge stop` to clean up sooner.
 - **Single machine only** — Communication is via local filesystem. No network/remote support.
 
 ## Plugin Structure
@@ -287,7 +295,10 @@ plugins/session-bridge/
     ├── test-heartbeat.sh
     ├── test-bridge-listen.sh
     ├── test-bridge-receive.sh
-    └── test-integration.sh       # End-to-end two-session test
+    ├── test-cleanup-fallback.sh   # Cleanup never deletes an unidentified session
+    ├── test-same-repo.sh          # Two agent sessions in one project directory
+    ├── test-script-permissions.sh # Every script ships executable
+    └── test-integration.sh        # End-to-end two-session test
 ```
 
 </details>

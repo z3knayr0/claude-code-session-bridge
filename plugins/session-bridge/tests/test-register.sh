@@ -160,4 +160,25 @@ ID_L2=$(BRIDGE_DIR="$BRIDGE_DIR" BRIDGE_SESSION_KEY=label-key PROJECT_DIR="$PROJ
 assert_eq "re-register reuses session" "$ID_L1" "$ID_L2"
 assert_eq "label updated to frontend" "frontend" "$(jq -r '.label' "$BRIDGE_DIR/sessions/$ID_L1/manifest.json")"
 
+# --- Test 12: manifest records the session key ---
+# Cleanup relies on this to identify a session whose pointer file is gone, and to
+# tell whether the process that owned a session is still running.
+echo ""
+echo "Test 12: manifest records sessionKey"
+assert_eq "key-1 manifest records its key" "key-1" \
+  "$(jq -r '.sessionKey // ""' "$BRIDGE_DIR/sessions/$ID_K1/manifest.json")"
+assert_eq "key-2 manifest records its key" "key-2" \
+  "$(jq -r '.sessionKey // ""' "$BRIDGE_DIR/sessions/$ID_K2/manifest.json")"
+assert_eq "sessionKey survives re-register" "label-key" \
+  "$(jq -r '.sessionKey // ""' "$BRIDGE_DIR/sessions/$ID_L1/manifest.json")"
+
+# A session registered before sessionKey existed picks it up on re-register.
+STRIPPED=$(jq 'del(.sessionKey)' "$BRIDGE_DIR/sessions/$ID_L1/manifest.json")
+echo "$STRIPPED" > "$BRIDGE_DIR/sessions/$ID_L1/manifest.json"
+assert_eq "precondition: key removed" "" \
+  "$(jq -r '.sessionKey // ""' "$BRIDGE_DIR/sessions/$ID_L1/manifest.json")"
+BRIDGE_DIR="$BRIDGE_DIR" BRIDGE_SESSION_KEY=label-key PROJECT_DIR="$PROJECT_DIR" bash "$REGISTER" > /dev/null
+assert_eq "re-register backfills sessionKey on an older manifest" "label-key" \
+  "$(jq -r '.sessionKey // ""' "$BRIDGE_DIR/sessions/$ID_L1/manifest.json")"
+
 print_results
