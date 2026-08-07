@@ -132,6 +132,8 @@ Each session drops a small pointer file in your project at `.claude/bridge-sessi
 
 Cleanup never removes a session it cannot positively identify as its own — if a pointer goes missing, the session's directory is left in place rather than risk deleting a peer's, and it is reclaimed later once its heartbeat is stale and its process is gone.
 
+See [docs/single-repo-multi-session.md](docs/single-repo-multi-session.md) for the full workflow: choosing labels, routing questions to a specific session, and the expert-plus-builder pattern.
+
 ---
 
 ## When To Use It

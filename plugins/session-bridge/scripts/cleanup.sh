@@ -50,10 +50,12 @@ sessions_in_project() {
 #   (b) our own per-session pointer (walk up from PROJECT_DIR)
 #   (c) the legacy shared pointer, but only when this project has exactly one
 #       session — it is per-project, so with two it names an arbitrary peer
-#   (d) a manifest that records our own sessionKey (pointer lost, .claude/ wiped)
-# There is deliberately no projectPath fallback: matching on the directory alone
-# cannot distinguish two agents in one repo, and the caller goes on to rm -rf
-# whatever it resolves.
+#   (d) the one manifest recording our own sessionKey *for this project*
+#       (pointer lost, .claude/ wiped)
+# Neither half of (d) identifies a session on its own: the directory cannot
+# distinguish two agents in one repo, and the key cannot distinguish one agent's
+# sessions across two projects. The caller goes on to rm -rf whatever this
+# resolves, so both must agree, and an ambiguous result is refused outright.
 SESSION_ID=""
 RESOLVED_VIA=""
 if [ -n "${BRIDGE_SESSION_ID:-}" ] && [ -f "$BRIDGE_DIR/sessions/$BRIDGE_SESSION_ID/manifest.json" ]; then
@@ -83,14 +85,31 @@ else
     fi
   fi
   if [ -z "$SESSION_ID" ]; then
+    # The key alone is not enough: one agent session can register in several
+    # projects (it changes directory and registers again, or a power user reuses
+    # an explicit BRIDGE_SESSION_KEY), leaving several manifests carrying it. The
+    # session being cleaned up is the one whose project we are actually in, so
+    # require that too — and refuse if more than one candidate qualifies.
+    KEY_MATCH_ID=""
+    KEY_MATCH_COUNT=0
     for MANIFEST_FILE in "$BRIDGE_DIR"/sessions/*/manifest.json; do
       [ -f "$MANIFEST_FILE" ] || continue
-      if [ "$(manifest_key "$MANIFEST_FILE")" = "$SESSION_KEY" ]; then
-        SESSION_ID=$(jq -r '.sessionId' "$MANIFEST_FILE")
-        RESOLVED_VIA="sessionKey"
-        break
-      fi
+      [ "$(manifest_key "$MANIFEST_FILE")" = "$SESSION_KEY" ] || continue
+      MANIFEST_PATH=$(jq -r '.projectPath // ""' "$MANIFEST_FILE" 2>/dev/null)
+      [ -n "$MANIFEST_PATH" ] || continue
+      # Equal, or we are somewhere beneath it — the agent may have cd'd into a
+      # subdirectory, which is why the pointer lookup above walks upward.
+      case "$PROJECT_DIR" in
+        "$MANIFEST_PATH"|"$MANIFEST_PATH"/*)
+          KEY_MATCH_ID=$(jq -r '.sessionId' "$MANIFEST_FILE")
+          KEY_MATCH_COUNT=$((KEY_MATCH_COUNT + 1))
+          ;;
+      esac
     done
+    if [ "$KEY_MATCH_COUNT" = "1" ]; then
+      SESSION_ID="$KEY_MATCH_ID"
+      RESOLVED_VIA="sessionKey"
+    fi
   fi
 fi
 

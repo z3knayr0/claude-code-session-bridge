@@ -206,4 +206,40 @@ assert_eq "pointer for a dead owner swept" "false" "$(exists "$POINTERS_7/pid$DE
 assert_eq "dangling pointer swept" "false" "$(exists "$POINTERS_7/pid999999")"
 assert_eq "live owner's session dir untouched by pointer sweep" "true" "$(exists "$BRIDGE_7/sessions/keepme")"
 
+# --- Scenario 8: one agent key, several projects -------------------------------
+# An agent that changes project and registers again — or a power user reusing an
+# explicit BRIDGE_SESSION_KEY — leaves the same key on manifests in more than one
+# project. Matching the key alone would pick whichever sorts first and delete
+# another project's session. IDs are fixed here so glob order is deterministic.
+echo ""
+echo "Scenario 8: a key shared across projects resolves to this project's session"
+
+BRIDGE_8="$TEST_TMPDIR/bridge-8"
+PROJECT_8A="$TEST_TMPDIR/project-8a"
+PROJECT_8B="$TEST_TMPDIR/project-8b"
+mkdir -p "$PROJECT_8A" "$PROJECT_8B/src/deep"
+
+write_manifest "$BRIDGE_8/sessions/000000" "000000" "$PROJECT_8A" "$FRESH_HB" "shared-key"
+write_manifest "$BRIDGE_8/sessions/zzzzzz" "zzzzzz" "$PROJECT_8B" "$FRESH_HB" "shared-key"
+
+BRIDGE_DIR="$BRIDGE_8" BRIDGE_SESSION_KEY=shared-key PROJECT_DIR="$PROJECT_8B" bash "$CLEANUP"
+
+assert_eq "the other project's session is untouched" "true" "$(exists "$BRIDGE_8/sessions/000000")"
+assert_eq "this project's session is the one removed" "false" "$(exists "$BRIDGE_8/sessions/zzzzzz")"
+
+# Resolution from a subdirectory must still work — the agent may have cd'd deeper.
+write_manifest "$BRIDGE_8/sessions/yyyyyy" "yyyyyy" "$PROJECT_8B" "$FRESH_HB" "shared-key"
+BRIDGE_DIR="$BRIDGE_8" BRIDGE_SESSION_KEY=shared-key PROJECT_DIR="$PROJECT_8B/src/deep" bash "$CLEANUP"
+
+assert_eq "resolves from a subdirectory of its project" "false" "$(exists "$BRIDGE_8/sessions/yyyyyy")"
+assert_eq "other project still untouched from a subdirectory" "true" "$(exists "$BRIDGE_8/sessions/000000")"
+
+# Nested registrations under one key are genuinely ambiguous — refuse both.
+write_manifest "$BRIDGE_8/sessions/outer1" "outer1" "$PROJECT_8B" "$FRESH_HB" "shared-key"
+write_manifest "$BRIDGE_8/sessions/inner1" "inner1" "$PROJECT_8B/src" "$FRESH_HB" "shared-key"
+BRIDGE_DIR="$BRIDGE_8" BRIDGE_SESSION_KEY=shared-key PROJECT_DIR="$PROJECT_8B/src/deep" bash "$CLEANUP"
+
+assert_eq "ambiguous nested match deletes nothing (outer)" "true" "$(exists "$BRIDGE_8/sessions/outer1")"
+assert_eq "ambiguous nested match deletes nothing (inner)" "true" "$(exists "$BRIDGE_8/sessions/inner1")"
+
 print_results
